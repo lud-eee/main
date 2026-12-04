@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Реальный зодиак — где на самом деле Солнце</title>
+<style>
+  body {
+    margin: 0; min-height: 100vh;
+    font-family: 'Segoe UI', Arial, sans-serif;
+    background: linear-gradient(180deg, #0b1035 0%, #1a1f4b 60%, #2b1f4d 100%);
+    color: #fff; display: flex; align-items: center; justify-content: center;
+  }
+  .card {
+    background: rgba(255,255,255,0.07);
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 16px; padding: 32px; max-width: 560px; width: 90%;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+  }
+  h1 { font-size: 1.4em; margin: 0 0 4px; }
+  .sub { opacity: 0.7; font-size: 0.9em; margin-bottom: 24px; }
+  label { display: block; margin-bottom: 6px; font-size: 0.9em; opacity: 0.8; }
+  input[type=date] {
+    width: 100%; padding: 12px; font-size: 1.1em; border-radius: 8px;
+    border: none; background: rgba(255,255,255,0.95); color: #222;
+  }
+  .result { margin-top: 24px; display: none; }
+  .row {
+    display: flex; gap: 12px; margin-bottom: 12px;
+  }
+  .box {
+    flex: 1; border-radius: 12px; padding: 16px; text-align: center;
+    background: rgba(255,255,255,0.08);
+  }
+  .box .title { font-size: 0.8em; opacity: 0.7; margin-bottom: 6px; }
+  .box .value { font-size: 1.3em; font-weight: bold; }
+  .verdict {
+    padding: 14px; border-radius: 12px; text-align: center;
+    font-weight: bold; margin-top: 4px;
+  }
+  .mismatch { background: rgba(255, 96, 96, 0.25); border: 1px solid rgba(255,96,96,0.5); }
+  .match { background: rgba(96, 220, 130, 0.25); border: 1px solid rgba(96,220,130,0.5); }
+  .note { font-size: 0.8em; opacity: 0.6; margin-top: 16px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>⭐ Реальный зодиак</h1>
+  <div class="sub">Выберите дату — узнайте, в каком созвездии на самом деле находится Солнце, и сравните со знаком гороскопа.</div>
+
+  <label for="dateInput">Дата рождения или любая дата:</label>
+  <input type="date" id="dateInput" onchange="update()">
+
+  <div class="result" id="result">
+    <div class="row">
+      <div class="box">
+        <div class="title">По гороскопу (знак зодиака)</div>
+        <div class="value" id="signValue">—</div>
+      </div>
+      <div class="box">
+        <div class="title">Реальное созвездие Солнца</div>
+        <div class="value" id="constValue">—</div>
+      </div>
+    </div>
+    <div class="verdict mismatch" id="verdict">—</div>
+    <div class="note" id="note"></div>
+  </div>
+</div>
+
+<script>
+// ===== Астрономическая часть =====
+// Границы созвездий по эклиптической долготе Солнца (IAU, эпоха J2000).
+// Рыбы — единственный диапазон, переходящий через 0°.
+const CONSTELLATIONS = [
+  ["Овен",       28.6,   53.4,  "19.04–13.05"],
+  ["Телец",      53.4,   90.4,  "14.05–19.06"],
+  ["Близнецы",   90.4,  118.2,  "20.06–20.07"],
+  ["Рак",       118.2,  138.7,  "21.07–09.08"],
+  ["Лев",       138.7,  173.8,  "10.08–15.09"],
+  ["Дева",      173.8,  217.75, "16.09–30.10"],
+  ["Весы",      217.75, 241.9,  "31.10–22.11"],
+  ["Скорпион",  241.9,  247.9,  "23.11–29.11"],
+  ["Змееносец", 247.9,  266.6,  "30.11–17.12"],
+  ["Стрелец",   266.6,  299.4,  "18.12–18.01"],
+  ["Козерог",   299.4,  318.4,  "19.01–15.02"],
+  ["Водолей",   318.4,  351.0,  "16.02–11.03"],
+  ["Рыбы",      351.0,  388.6,  "12.03–18.04"]
+];
+
+// Число дней с эпохи J2000.0 (полдень 1 января 2000 по Гринвичу)
+function daysSinceJ2000(year, month, day) {
+  const a = Math.floor((14 - month) / 12);
+  const y = year + 4800 - a;
+  const m = month + 12 * a - 3;
+  const jdn = day + Math.floor((153 * m + 2) / 5)
+            + 365 * y + Math.floor(y / 4) - Math.floor(y / 100)
+            + Math.floor(y / 400) - 32045;
+  return jdn - 2451545 - 0.5;
+}
+
+// Эклиптическая долгота Солнца, градусы (точность ~0,3°, то есть до суток)
+function sunLongitude(year, month, day) {
+  const n = daysSinceJ2000(year, month, day);
+  const L = (280.460 + 0.9856474 * n) % 360;             // средняя долгота
+  const g = ((357.528 + 0.9856003 * n) % 360) * Math.PI / 180; // средняя аномалия
+  return ((L + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) % 360 + 360) % 360;
+}
+
+function constellationFor(lam) {
+  for (const [name, a, b, period] of CONSTELLATIONS) {
+    if (lam >= a && lam < b) return { name, period };
+  }
+  return { name: "Рыбы", period: "12.03–18.04" }; // lam < 28.6 — переход через 0°
+}
+
+// ===== Знак зодиака по календарным датам (традиционный гороскоп) =====
+const SIGNS = [
+  [1, 20, "Водолей"], [2, 19, "Рыбы"],   [3, 21, "Овен"],
+  [4, 20, "Телец"],   [5, 21, "Близнецы"], [6, 21, "Рак"],
+  [7, 23, "Лев"],     [8, 23, "Дева"],   [9, 23, "Весы"],
+  [10, 23, "Скорпион"], [11, 22, "Стрелец"], [12, 22, "Козерог"]
+];
+
+function zodiacSign(month, day) {
+  let sign = "Козерог"; // до 20 января — Козерог
+  for (const [m, d, name] of SIGNS) {
+    if (month > m || (month === m && day >= d)) sign = name;
+  }
+  return sign;
+}
+
+// ===== Обновление страницы =====
+function update() {
+  const raw = document.getElementById("dateInput").value;
+  if (!raw) return;
+  const [year, month, day] = raw.split("-").map(Number);
+
+  const lam = sunLongitude(year, month, day);
+  const real = constellationFor(lam);
+  const sign = zodiacSign(month, day);
+
+  document.getElementById("result").style.display = "block";
+  document.getElementById("signValue").textContent = sign;
+  document.getElementById("constValue").textContent = real.name;
+
+  const verdict = document.getElementById("verdict");
+  const note = document.getElementById("note");
+
+  if (sign === real.name) {
+    verdict.className = "verdict match";
+    verdict.textContent = "✓ Редкое совпадение: знак и созвездие совпали";
+  } else {
+    verdict.className = "verdict mismatch";
+    verdict.textContent = "✕ Гороскоп ошибается: Солнце на самом деле в созвездии " + real.name;
+  }
+  note.textContent =
+    "Эклиптическая долгота Солнца: " + lam.toFixed(1) + "°. " +
+    "Солнце находится в созвездии " + real.name + " примерно с " + real.period + ". " +
+    "Расхождение возникло из-за прецессии земной оси (даты знаков «зафиксированы» на 2000 лет назад) " +
+    "и того, что созвездия занимают разную часть эклиптики, а также есть 13-е созвездие — Змееносец.";
+}
+</script>
+</body>
+</html>
